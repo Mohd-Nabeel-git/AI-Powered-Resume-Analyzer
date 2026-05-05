@@ -39,16 +39,24 @@ export default function SignupPage() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          full_name: form.fullName,
+          fullName: form.fullName,
           email: form.email,
           password: form.password,
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error("Signup failed: server returned an invalid response");
+        }
+      }
 
       if (!response.ok) {
-        throw new Error(data.error || "Signup failed");
+        throw new Error(data?.error || "Signup failed");
       }
 
       toast({

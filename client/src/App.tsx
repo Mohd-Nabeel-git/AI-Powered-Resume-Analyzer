@@ -3,6 +3,7 @@ import { Toaster as Sonner } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { isAuthenticated } from "@/lib/auth";
 
 import LandingPage from "./pages/LandingPage";
 import LoginPage from "./pages/LoginPage";
@@ -15,9 +16,7 @@ const queryClient = new QueryClient();
 
 // ✅ JWT Protected Route
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const token = localStorage.getItem("token");
-
-  if (!token) {
+  if (!isAuthenticated()) {
     return <Navigate to="/login" replace />;
   }
 
@@ -27,9 +26,7 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
 // ✅ Guest Route (Login/Signup protection)
 function GuestRoute({ children }: { children: React.ReactNode }) {
-  const token = localStorage.getItem("token");
-
-  if (token) {
+  if (isAuthenticated()) {
     return <Navigate to="/dashboard" replace />;
   }
 

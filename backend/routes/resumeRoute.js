@@ -1,5 +1,6 @@
 import express from "express";
 import multer from "multer";
+import mongoose from "mongoose";
 import * as pdfjsLib from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { analyzeResume } from "../controllers/resumecontroller.js";
@@ -10,7 +11,7 @@ const router = express.Router();
 
 // ✅ Multer (memory storage)
 const upload = multer({
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
+  limits: { fileSize: 2 * 1024 * 1024 }, // 2MB
 });
 
 router.post(
@@ -79,6 +80,54 @@ router.get("/history", protect, async (req, res) => {
     }).sort({ createdAt: -1 });
 
     res.status(200).json(history);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ✅ Single analysis by id (used when opening a history item)
+router.get("/:id", protect, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ error: "Analysis not found" });
+    }
+
+    const analysis = await ResumeAnalysis.findOne({
+      _id: id,
+      user_id: req.user.id,
+    });
+
+    if (!analysis) {
+      return res.status(404).json({ error: "Analysis not found" });
+    }
+
+    res.status(200).json(analysis);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ✅ Delete analysis by id
+router.delete("/:id", protect, async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(404).json({ error: "Analysis not found" });
+    }
+
+    const analysis = await ResumeAnalysis.findOneAndDelete({
+      _id: id,
+      user_id: req.user.id,
+    });
+
+    if (!analysis) {
+      return res.status(404).json({ error: "Analysis not found" });
+    }
+
+    res.status(200).json({ success: true, message: "Analysis deleted" });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

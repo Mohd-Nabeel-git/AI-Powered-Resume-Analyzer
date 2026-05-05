@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Brain, Mail, Lock, Eye, EyeOff } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { API } from "@/config";
+import { setAuthToken } from "@/lib/auth";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -32,14 +33,26 @@ export default function LoginPage() {
         }),
       });
 
-      const data = await response.json();
+      const rawText = await response.text();
+      let data: any = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error("Login failed: server returned an invalid response");
+        }
+      }
 
       if (!response.ok) {
-        throw new Error(data.error || "Login failed");
+        throw new Error(data?.error || "Login failed");
+      }
+
+      if (!data?.token) {
+        throw new Error("Login failed: invalid server response");
       }
 
       // ✅ Save JWT token
-      localStorage.setItem("token", data.token);
+      setAuthToken(data.token);
 
       toast({ title: "Login successful 🎉" });
 

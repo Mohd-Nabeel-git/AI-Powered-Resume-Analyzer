@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Upload, FileText, X, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { API } from "@/config";
+import { getAuthToken } from "@/lib/auth";
 
 interface Props {
   onAnalysisComplete: (analysis: any, id: string) => void;
@@ -13,6 +14,7 @@ interface Props {
 
 export default function ResumeUploader({ onAnalysisComplete }: Props) {
   const { toast } = useToast();
+  const MAX_FILE_SIZE = 2 * 1024 * 1024;
 
   const [file, setFile] = useState<File | null>(null);
   const [resumeText, setResumeText] = useState("");
@@ -28,12 +30,21 @@ export default function ResumeUploader({ onAnalysisComplete }: Props) {
     }
   }, []);
 
+  const onDropRejected = useCallback(() => {
+    toast({
+      title: "Invalid file",
+      description: "Please upload a PDF file up to 2MB.",
+      variant: "destructive",
+    });
+  }, [toast]);
+
   const { getRootProps, getInputProps, isDragActive } = useDropzone({
     onDrop,
+    onDropRejected,
     accept: {
       "application/pdf": [".pdf"],
-      "text/plain": [".txt"],
     },
+    maxSize: MAX_FILE_SIZE,
     maxFiles: 1,
   });
 
@@ -50,7 +61,7 @@ export default function ResumeUploader({ onAnalysisComplete }: Props) {
     setLoading(true);
 
     try {
-      const token = localStorage.getItem("token");
+      const token = getAuthToken();
 
       if (!token) {
         toast({
@@ -65,6 +76,26 @@ export default function ResumeUploader({ onAnalysisComplete }: Props) {
       const formData = new FormData();
 
       if (file) {
+        if (file.type !== "application/pdf") {
+          toast({
+            title: "Invalid file",
+            description: "Only PDF files are allowed.",
+            variant: "destructive",
+          });
+          setLoading(false);
+          return;
+        }
+
+        if (file.size > MAX_FILE_SIZE) {
+          toast({
+            title: "File too large",
+            description: "Maximum file size is 2MB.",
+            variant: "destructive",
+          });
+          setLoading(false);
+          return;
+        }
+
         formData.append("resumeFile", file);
       } else {
         formData.append("resumeText", resumeText.trim());
@@ -160,7 +191,7 @@ export default function ResumeUploader({ onAnalysisComplete }: Props) {
               <Upload className="w-10 h-10 mx-auto mb-3 text-muted-foreground" />
               <p className="font-medium">Drop your resume here</p>
               <p className="text-sm text-muted-foreground mt-1">
-                Supports .pdf and .txt
+                Supports .pdf (max 2MB)
               </p>
             </div>
           ) : (
@@ -206,7 +237,7 @@ export default function ResumeUploader({ onAnalysisComplete }: Props) {
         {loading ? (
           <>
             <Loader2 className="w-5 h-5 animate-spin mr-2" />
-            Analyzing with AI...
+            Analyzing your resume...
           </>
         ) : (
           "Analyze My Resume"

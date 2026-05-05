@@ -1,5 +1,7 @@
-import { CheckCircle, XCircle, Lightbulb, Code, AlertTriangle, TrendingUp } from "lucide-react";
+import { CheckCircle, XCircle, Lightbulb, Code, AlertTriangle, TrendingUp, Download, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { downloadReportPDF } from "@/lib/downloadReport";
 
 interface Props {
   analysis: {
@@ -14,7 +16,10 @@ interface Props {
     skills_found: string[];
     missing_skills: string[];
     summary?: string;
+    _id?: string;
+    file_name?: string;
   };
+  onDelete?: (id: string) => void;
 }
 
 function ScoreRing({ score, label, size = 100 }: { score: number; label: string; size?: number }) {
@@ -24,21 +29,28 @@ function ScoreRing({ score, label, size = 100 }: { score: number; label: string;
   const color = score >= 75 ? "hsl(145 60% 45%)" : score >= 50 ? "hsl(38 100% 55%)" : "hsl(0 80% 60%)";
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="hsl(var(--border))" strokeWidth={8} />
-        <circle
-          cx={size / 2} cy={size / 2} r={r}
-          fill="none" stroke={color} strokeWidth={8}
-          strokeDasharray={c} strokeDashoffset={offset}
-          strokeLinecap="round"
-          style={{ transition: "stroke-dashoffset 1.2s ease-in-out" }}
-        />
-      </svg>
-      <div className="text-center -mt-16 mb-8">
-        <span className="text-2xl font-bold text-foreground">{score}</span>
-        <span className="text-muted-foreground text-xs block">{label}</span>
+    <div className="flex flex-col items-center gap-2 w-[100px]">
+      <div className="relative" style={{ width: size, height: size }}>
+        <svg width={size} height={size} className="-rotate-90">
+          <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="hsl(var(--border))" strokeWidth={8} />
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke={color}
+            strokeWidth={8}
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+            strokeLinecap="round"
+            style={{ transition: "stroke-dashoffset 1.2s ease-in-out" }}
+          />
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+          <span className="text-xl font-bold leading-none text-foreground tabular-nums">{score}</span>
+        </div>
       </div>
+      <span className="text-muted-foreground text-xs text-center leading-tight">{label}</span>
     </div>
   );
 }
@@ -52,19 +64,21 @@ function ScoreBar({ label, score }: { label: string; score: number }) {
         <span className="text-muted-foreground">{score}/100</span>
       </div>
       <div className="h-2 rounded-full bg-muted overflow-hidden">
-        <div
-          className="h-full rounded-full transition-all duration-1000"
-          style={{ width: `${score}%`, background: color }}
-        />
+        <div className="h-full rounded-full transition-all duration-1000" style={{ width: `${score}%`, background: color }} />
       </div>
     </div>
   );
 }
 
-export default function AnalysisResult({ analysis }: Props) {
+export default function AnalysisResult({ analysis, onDelete }: Props) {
+  const handleDelete = () => {
+    if (onDelete && analysis._id) {
+      onDelete(analysis._id);
+    }
+  };
+
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
-      {/* Summary */}
       {analysis.summary && (
         <Card className="glass border-border/50">
           <CardContent className="pt-6">
@@ -73,7 +87,6 @@ export default function AnalysisResult({ analysis }: Props) {
         </Card>
       )}
 
-      {/* Score rings */}
       <Card className="glass border-border/50">
         <CardHeader>
           <CardTitle className="text-foreground flex items-center gap-2">
@@ -99,13 +112,14 @@ export default function AnalysisResult({ analysis }: Props) {
               { label: "Skills", score: analysis.skills_score },
               { label: "Experience", score: analysis.experience_score },
               { label: "Education", score: analysis.education_score },
-            ].map(s => <ScoreBar key={s.label} {...s} />)}
+            ].map((s) => (
+              <ScoreBar key={s.label} {...s} />
+            ))}
           </div>
         </CardContent>
       </Card>
 
       <div className="grid md:grid-cols-2 gap-6">
-        {/* Strengths */}
         <Card className="glass border-border/50">
           <CardHeader>
             <CardTitle className="text-foreground flex items-center gap-2">
@@ -122,7 +136,6 @@ export default function AnalysisResult({ analysis }: Props) {
           </CardContent>
         </Card>
 
-        {/* Weaknesses */}
         <Card className="glass border-border/50">
           <CardHeader>
             <CardTitle className="text-foreground flex items-center gap-2">
@@ -139,7 +152,6 @@ export default function AnalysisResult({ analysis }: Props) {
           </CardContent>
         </Card>
 
-        {/* Skills Found */}
         <Card className="glass border-border/50">
           <CardHeader>
             <CardTitle className="text-foreground flex items-center gap-2">
@@ -157,7 +169,6 @@ export default function AnalysisResult({ analysis }: Props) {
           </CardContent>
         </Card>
 
-        {/* Missing Skills */}
         <Card className="glass border-border/50">
           <CardHeader>
             <CardTitle className="text-foreground flex items-center gap-2">
@@ -176,7 +187,6 @@ export default function AnalysisResult({ analysis }: Props) {
         </Card>
       </div>
 
-      {/* Suggestions */}
       <Card className="glass border-border/50">
         <CardHeader>
           <CardTitle className="text-foreground flex items-center gap-2">
@@ -194,6 +204,19 @@ export default function AnalysisResult({ analysis }: Props) {
           ))}
         </CardContent>
       </Card>
+
+      <div className="flex gap-3">
+        <Button onClick={() => downloadReportPDF(analysis)} className="flex-1 font-bold py-5 text-base gap-2" style={{ background: "var(--gradient-primary)" }}>
+          <Download className="w-5 h-5" />
+          Download Report
+        </Button>
+        {onDelete && analysis._id && (
+          <Button onClick={handleDelete} variant="outline" className="font-bold py-5 text-base gap-2 text-destructive border-destructive/40 hover:bg-destructive/10">
+            <Trash2 className="w-5 h-5" />
+            Delete
+          </Button>
+        )}
+      </div>
     </div>
   );
 }
