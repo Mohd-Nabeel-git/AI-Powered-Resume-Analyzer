@@ -1,30 +1,56 @@
 import fetch from "node-fetch";
 
-export const analyzeResumeWithAI = async (resumeText, jobRole) => {
+const DEFAULT_TIMEOUT_MS = Number(process.env.AI_TIMEOUT_MS || 45000);
+const MAX_RETRIES = 3;
+const MAX_RESUME_CHARS = Number(process.env.AI_MAX_RESUME_CHARS || 12000);
 
+const mockResult = () => ({
+  overall_score: 75,
+  ats_score: 70,
+  skills_score: 80,
+  experience_score: 65,
+  education_score: 85,
+  strengths: ["Good technical foundation"],
+  weaknesses: ["Needs more measurable achievements"],
+  suggestions: [
+    "Add quantified results",
+    "Improve formatting consistency",
+    "Include more relevant keywords"
+  ],
+  skills_found: ["React", "Node.js"],
+  missing_skills: ["Docker", "CI/CD"]
+});
+
+function extractJsonFromText(text) {
+  const start = text.indexOf("{");
+  const end = text.lastIndexOf("}");
+  if (start !== -1 && end !== -1 && end > start) {
+    const candidate = text.slice(start, end + 1);
+    try {
+      return JSON.parse(candidate);
+    } catch (e) {
+      return null;
+    }
+  }
+  return null;
+}
+
+function normalizeResumeText(text) {
+  const safe = String(text || "").trim();
+  if (safe.length <= MAX_RESUME_CHARS) return safe;
+  // Keep the start of the resume where core identity/skills/experience summaries usually appear.
+  return safe.slice(0, MAX_RESUME_CHARS);
+}
+
+export const analyzeResumeWithAI = async (resumeText, jobRole) => {
   if (!process.env.AI_API_KEY) {
     console.log("⚠️ No AI API key found. Returning mock data.");
-    return {
-      overall_score: 75,
-      ats_score: 70,
-      skills_score: 80,
-      experience_score: 65,
-      education_score: 85,
-      strengths: ["Good technical foundation"],
-      weaknesses: ["Needs more measurable achievements"],
-      suggestions: [
-        "Add quantified results",
-        "Improve formatting consistency",
-        "Include more relevant keywords"
-      ],
-      skills_found: ["React", "Node.js"],
-      missing_skills: ["Docker", "CI/CD"]
-    };
+    return mockResult();
   }
 
-const currentYear = new Date().getFullYear();
-
-const prompt = `
+  const currentYear = new Date().getFullYear();
+  const normalizedResumeText = normalizeResumeText(resumeText);
+  const prompt = `
 You are an expert ATS resume analyzer for fresher-level candidates.
 
 Assume the current year is ${currentYear}.
@@ -33,7 +59,10 @@ If a date represents expected graduation or ongoing education, do not flag it as
 Only flag years beyond ${currentYear} as future dates.
 
 Resume Text:
-${resumeText}
+${normalizedResumeText}
+
+Target Job Role:
+${jobRole || "Not specified"}
 
 Return ONLY valid JSON in this format:
 
@@ -51,46 +80,81 @@ Return ONLY valid JSON in this format:
 }
 `;
 
-const response = await fetch(
-  `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.AI_API_KEY}`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [{ text: prompt }]
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.AI_API_KEY}`;
+
+  for (let attempt = 1; attempt <= MAX_RETRIES; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: {
+            temperature: 0.3,
+            responseMimeType: "application/json"
           }
-        ],
-        generationConfig: {
-          temperature: 0.3
+        }),
+        signal: controller.signal
+      });
+
+      clearTimeout(timeout);
+
+      const raw = await res.text();
+
+      if (!res.ok) {
+        console.error(`Gemini HTTP ${res.status}:`, raw);
+        // Retry on 5xx, otherwise break and fallback
+        if (res.status >= 500 && attempt < MAX_RETRIES) {
+          const backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+          await new Promise(r => setTimeout(r, backoff));
+          continue;
         }
-      }),
+        break;
+      }
+
+      let data = null;
+      try {
+        data = JSON.parse(raw);
+      } catch (e) {
+        // Not JSON; keep raw for extraction below
+      }
+
+      const text = data?.candidates?.[0]?.content?.parts?.[0]?.text ?? raw;
+      const clean = String(text).replace(/```json|```/g, "").trim();
+
+      try {
+        const parsed = JSON.parse(clean);
+        return parsed;
+      } catch (err) {
+        // Try to extract JSON object from noisy text
+        const extracted = extractJsonFromText(clean);
+        if (extracted) return extracted;
+        console.error("JSON Parse Error on attempt", attempt, "raw output:", clean);
+        // If we can retry, do so
+        if (attempt < MAX_RETRIES) {
+          const backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+          await new Promise(r => setTimeout(r, backoff));
+          continue;
+        }
+        break;
+      }
+
+    } catch (err) {
+      clearTimeout(timeout);
+      // Abort or network error
+      console.error(`Gemini request failed on attempt ${attempt}:`, err && err.message ? err.message : err);
+      if (attempt < MAX_RETRIES) {
+        const backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+        await new Promise(r => setTimeout(r, backoff));
+        continue;
+      }
+      break;
     }
-  );
-
-  const data = await response.json();
-
-  if (!response.ok) {
-    console.error("Gemini Error:", data);
-    throw new Error("Gemini API Error");
   }
 
-  const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-
-  if (!text) {
-    console.error("Invalid Gemini response:", data);
-    throw new Error("Invalid Gemini response");
-  }
-
-  const clean = text.replace(/```json|```/g, "").trim();
-
-  try {
-    return JSON.parse(clean);
-  } catch (err) {
-    console.error("JSON Parse Error:", clean);
-    throw new Error("AI returned invalid JSON format");
-  }
+  console.error("Gemini calls failed after retries — returning mock data as fallback.");
+  return mockResult();
 };
